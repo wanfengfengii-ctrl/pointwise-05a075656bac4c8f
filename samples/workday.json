@@ -1,0 +1,25 @@
+{
+  "target": [1, 2, 3, 4],
+  "main": [
+    {"plate_id": "A", "regions": [1, 2]},
+    {"plate_id": "B", "regions": [3, 4]},
+    {"plate_id": "C", "regions": [1, 3]},
+    {"plate_id": "D", "regions": [2, 4]},
+    {"plate_id": "E", "regions": [1, 4]}
+  ],
+  "classic": [
+    {"plate_id": "A", "regions": [1, 2]},
+    {"plate_id": "B", "regions": [3, 4]}
+  ],
+  "revised": [
+    {"plate_id": "F", "regions": [1, 4]},
+    {"plate_id": "G", "regions": [2, 3]}
+  ],
+  "unissuable": [
+    {"plate_id": "L", "regions": [1, 2, 3]},
+    {"plate_id": "R", "regions": [2, 3, 4]}
+  ],
+  "full": [
+    {"plate_id": "FULL", "regions": [1, 2, 3, 4]}
+  ]
+}
