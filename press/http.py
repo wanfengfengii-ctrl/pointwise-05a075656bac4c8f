@@ -1,17 +1,23 @@
+import argparse
+from pathlib import Path
+
 from feed.mount import mount_sheet
 from feed.repository import FeedRepository
 from feed.unload import unload_sheet
-from press.authorize import press_plate
+from press.authorize import next_plates, press_plate
 from press.impressions import ImpressionRepository
+from feed.sheets import SheetStatus
 from press.surface import replay_surface
 from proof.delivery import decode_issued_layout
 from workshop_db import transaction
-from workshop_http import Problem, WorkshopHandler, identifier, positive_id, read_peer, run_server, service_arguments
+from workshop_http import (Problem, WorkshopHandler, identifier, loopback_url, positive_id,
+                           read_peer, run_server)
 
 
 class PressService:
-    def __init__(self, database, proof_url=None):
+    def __init__(self, database, proof_url=None, station_id=None):
         self.proof_url = proof_url
+        self.station_id = station_id
         self.feed = FeedRepository(database)
         self.impressions = ImpressionRepository(database)
         self.feed.initialize()
@@ -31,12 +37,21 @@ class PressService:
                 raise Problem(404, 'sheet_not_found', sheet_id=sheet_id)
             facts = self.impressions.read_for_sheet(connection, sheet_id)
         target = binding.layout.definition.target
-        return {
+        surface = replay_surface(target, facts)
+        document = {
             **binding.document(),
             'target': list(target),
-            'surface': replay_surface(target, facts).document(),
+            'surface': surface.document(),
             'impressions': [fact.document() for fact in facts],
         }
+        if binding.paired is not None:
+            used = [fact.plate_id for fact in facts]
+            choices = ()
+            if binding.status == SheetStatus.MOUNTED:
+                choices = next_plates(binding.layout, binding.paired, surface, used)
+            document['pair_id'] = binding.paired.pair_id
+            document['next_plates'] = list(choices)
+        return document
 
 
 class PressHandler(WorkshopHandler):
@@ -47,7 +62,13 @@ class PressHandler(WorkshopHandler):
                 station = identifier(data.get('station_id'), 'station_id')
                 sheet = identifier(data.get('sheet_id'), 'sheet_id')
                 issue_id = positive_id(data.get('issue_id'), 'issue_id')
-                return 201, mount_sheet(service.feed, service.fetch_layout, station, sheet, issue_id).document()
+                lot_id = data.get('lot_id')
+                if lot_id is not None:
+                    lot_id = identifier(lot_id, 'lot_id')
+                binding = mount_sheet(service.feed, service.fetch_layout, station, sheet, issue_id,
+                                      lot_id=lot_id, proof_url=service.proof_url,
+                                      own_station=service.station_id)
+                return 201, binding.document()
             case 'POST', ['unloads']:
                 station = identifier(data.get('station_id'), 'station_id')
                 sheet = identifier(data.get('sheet_id'), 'sheet_id')
@@ -65,8 +86,16 @@ class PressHandler(WorkshopHandler):
 
 
 def main(argv=None):
-    args = service_arguments('Woodblock press service', 'proof', argv)
-    run_server(PressHandler, PressService(args.db, args.upstream), args.port)
+    parser = argparse.ArgumentParser(description='Woodblock press service')
+    parser.add_argument('--db', type=Path, required=True)
+    parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--proof', dest='upstream', type=loopback_url, required=True)
+    parser.add_argument('--station-id', dest='station_id', default=None)
+    args = parser.parse_args(argv)
+    station_id = None
+    if args.station_id is not None:
+        station_id = identifier(args.station_id, 'station_id')
+    run_server(PressHandler, PressService(args.db, args.upstream, station_id), args.port)
 
 
 if __name__ == '__main__':

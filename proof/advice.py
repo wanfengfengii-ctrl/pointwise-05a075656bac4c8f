@@ -11,12 +11,14 @@ class SheetProgress:
     issue_id: int
     covered: tuple[int, ...]
     mounted: bool
+    next_plates: tuple[str, ...] | None = None
 
     @classmethod
     def from_snapshot(cls, snapshot):
         return cls(
             snapshot['sheet_id'], snapshot['issue_id'],
             tuple(snapshot['surface']['covered']), snapshot['status'] == 'mounted',
+            tuple(snapshot['next_plates']) if 'next_plates' in snapshot else None,
         )
 
 
@@ -44,5 +46,10 @@ def get_advice(layout: IssuedLayout, progress: SheetProgress | None = None):
             raise Problem(409, 'sheet_not_mounted', sheet_id=progress.sheet_id)
     covered = () if progress is None else progress.covered
     remaining = set(layout.definition.target).difference(covered)
-    options = legal_next_plates(remaining, layout.definition.plates)
+    if progress is not None and progress.next_plates is not None:
+        # A paired sheet's station advice is authoritative; ordinary sheets keep
+        # the full-issue scan here and on the press side.
+        options = progress.next_plates
+    else:
+        options = legal_next_plates(remaining, layout.definition.plates)
     return Advice(layout.issue_id, None if progress is None else progress.sheet_id, covered, options)

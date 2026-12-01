@@ -4,18 +4,24 @@ from catalog.revisions import save_revision
 from proof.advice import SheetProgress, get_advice
 from proof.delivery import encode_issued_layout
 from proof.issue import issue_proof
+from proof.paired_repository import PairedRunRepository
+from proof.paired_service import PairedRunService
 from proof.repository import IssuedLayoutRepository
-from workshop_http import Problem, WorkshopHandler, identifier, positive_id, read_peer, run_server, service_arguments
+from workshop_http import (Problem, WorkshopHandler, identifier, positive_id, read_peer,
+                           run_server, service_arguments)
 
 
 class ProofService:
     def __init__(self, database, press_url=None):
         self.revisions = RevisionRepository(database)
         self.issues = IssuedLayoutRepository(database)
+        self.runs = PairedRunRepository(database)
+        self.paired = PairedRunService(self.issues, self.runs)
         self.domain = RegionDomain()
         self.press_url = press_url
         self.revisions.initialize()
         self.issues.initialize()
+        self.runs.initialize()
 
     def require_layout(self, issue_id):
         layout = self.issues.get_issued_layout(issue_id)
@@ -61,6 +67,12 @@ class ProofHandler(WorkshopHandler):
             case 'GET', ['layouts', raw_issue, 'advice']:
                 issue_id = positive_id(raw_issue, 'issue_id')
                 return 200, service.advice(issue_id, query).document()
+            case 'POST', ['paired-runs']:
+                return service.paired.sign(data)
+            case 'GET', ['paired-runs', raw_lot, 'tickets', raw_station]:
+                lot_id = identifier(raw_lot, 'lot_id')
+                station_id = identifier(raw_station, 'station_id')
+                return 200, service.paired.ticket(lot_id, station_id)
             case _:
                 raise Problem(404, 'route_not_found')
 
